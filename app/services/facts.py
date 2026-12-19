@@ -5,6 +5,8 @@ PATTERNS = [
     ('name', r'\bmy name is\s+([a-z][a-z -]{0,35}?)(?=\s+and\b|[.,!?]|$)'),
     ('favorite_programming_language', r'\bmy favou?rite programming language is\s+([a-z+#.0-9-]+)'),
     ('favorite_programming_language', r'\b(?:i prefer|i now prefer|i prefer using)\s+(python|java|javascript|typescript|go|rust|c\+\+|c#)\b'),
+    # "I love Python programming", "i like javascript", "I really enjoy Rust"
+    ('favorite_programming_language', r'\bi\s+(?:really\s+|absolutely\s+)?(?:love|like|enjoy)\s+(python|java|javascript|typescript|golang|rust|c\+\+|c#|kotlin|swift|ruby|php|sql)\b'),
     ('order_id', r'\b(ORD[- ]?\d{4})\b'),
     ('notification_preference', r'\bi prefer\s+(email|sms|text|phone)\s+notifications?'),
 ]

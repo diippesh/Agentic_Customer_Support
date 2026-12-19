@@ -1,5 +1,6 @@
 """PostgreSQL is the transactional source of truth; seed data is idempotent."""
 import json, uuid
+from functools import lru_cache
 from pathlib import Path
 import psycopg
 from psycopg.rows import dict_row
@@ -9,9 +10,23 @@ from app.config import settings
 DATA=Path(__file__).resolve().parents[1]/'data'
 
 
-def connect():
+@lru_cache(maxsize=1)
+def _pool():
+    """One shared connection pool. A new TCP/SSL connection per query was a major source of latency."""
+    from psycopg_pool import ConnectionPool
     if not settings.database_url: raise RuntimeError('DATABASE_URL is required')
-    return psycopg.connect(settings.database_url,row_factory=dict_row)
+    options = {}
+    check = getattr(ConnectionPool, 'check_connection', None)
+    if check is not None: options['check'] = check  # drop connections the server closed while idle
+    pool = ConnectionPool(settings.database_url, min_size=1, max_size=10,
+                          kwargs={'row_factory': dict_row}, open=False, **options)
+    pool.open()
+    return pool
+
+
+def connect():
+    # Used as `with connect() as c:`; commits on exit and returns the connection to the pool.
+    return _pool().connection()
 
 
 def init():

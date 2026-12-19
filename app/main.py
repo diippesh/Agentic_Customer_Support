@@ -1,5 +1,5 @@
 """FastAPI API: real cloud services, durable conversation, isolated Pinecone memory."""
-import uuid, json, logging
+import uuid, json, logging, time
 from pathlib import Path
 import rius
 from langgraph.checkpoint.postgres import PostgresSaver
@@ -17,7 +17,7 @@ from app.agents.workflow import build
 
 
 BASE = Path(__file__).parent
-app = FastAPI(title='Enterprise Multi-Agent Support')
+app = FastAPI(title='HelpHive - Multi-Agent Customer Support')
 app.mount('/static', StaticFiles(directory=BASE/'static'), name='static')
 templates = Jinja2Templates(directory=BASE/'templates')
 workflow = None
@@ -40,6 +40,15 @@ def startup():
     # Fail startup loudly if Pinecone/Bedrock ingestion cannot initialize.
     result = seed_policies(policies())
     event('system', 'knowledge_seeded', result)
+    # Build the slow-to-create objects now so the first customer message is not the slow one.
+    try:
+        from app.services.llm import chat_model
+        chat_model()
+        if settings.enable_nemo:
+            from app.services.guardrails import get_rails
+            get_rails()
+    except Exception:
+        logging.getLogger(__name__).exception('Warm-up failed (non-fatal)')
 
 
 
@@ -73,11 +82,13 @@ def chat(req: ChatRequest):
         old = workflow.get_state({'configurable': {'thread_id': thread}})
         if old.interrupts:
             raise HTTPException(409,'Resolve pending human approval before sending another message.')
+    t0 = time.perf_counter()
     try:
         validate(req.question)
     except ValueError as e:
         event(thread,'guardrail_blocked',{'reason':str(e)})
         return {'thread_id':thread,'status':'completed','answer':'I cannot help with that request.'}
+    t1 = time.perf_counter()
     try:
         # Explicit facts are persisted in Postgres and Pinecone. Do not swallow vector errors.
         extracted = extract_facts(req.question)
@@ -89,6 +100,9 @@ def chat(req: ChatRequest):
                         config={'configurable':{'thread_id':thread}})
         result = view(thread)
         if result['status']=='completed': message(thread,'assistant',result['answer'])
+        t2 = time.perf_counter()
+        logging.getLogger('uvicorn.error').info('chat timing: guardrails=%.2fs workflow+db=%.2fs total=%.2fs',
+                                                t1 - t0, t2 - t1, t2 - t0)
         return result
     except Exception as e:
         logging.getLogger(__name__).exception('Chat workflow failed')
@@ -120,7 +134,10 @@ def events(thread_id: str):
 
 @app.get('/api/health')
 def health():
-    return {'ok':workflow is not None,'index':settings.pinecone_index,'semantic_memory_namespace':'customer-memory'}
+    return {'ok':workflow is not None,'index':settings.pinecone_index,'semantic_memory_namespace':'customer-memory',
+            'llm_provider':(settings.llm_provider or 'bedrock').lower(),
+            'embedding_provider':(settings.embedding_provider or 'bedrock').lower(),
+            'guardrails':settings.enable_nemo}
 
 @app.get('/api/knowledge')
 def knowledge():

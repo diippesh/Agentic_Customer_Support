@@ -32,6 +32,8 @@ class State(TypedDict, total=False):
 def classify(q):
     q = q.lower()
     if memory_question(q): return 'memory'
+    # Short forms such as "Refund ORD-1002" or "refund order ORD-1002".
+    if re.search(r'\brefund\s+(?:for\s+)?(?:order\s+)?ord[- ]?\d{4}\b', q): return 'refund'
     if any(x in q for x in ('i want a refund', 'request a refund', 'process a refund', 'issue a refund',
         'initiate a refund', 'refund my', 'refund me', 'money back', 'cancel my order', 'start a refund',
         'refund for order', 'please refund', 'want my money back')): return 'refund'
@@ -51,8 +53,9 @@ def supervisor(s):
     match = ORDER_RE.search(q)
     oid = 'ORD-' + match.group(1) if match else known.get('order_id', '')
     intent = classify(q)
-    # The query is always searched against thread-isolated semantic memory.
-    memories = search_memories(tid, q)
+    # Thread-isolated semantic memory is searched whenever the thread has stored facts. A thread with no
+    # stored facts has nothing in Pinecone either, so skipping saves an embedding call plus a query.
+    memories = search_memories(tid, q) if known else []
     event(tid, 'supervisor', {'intent': intent, 'order_id': oid, 'memories_found': len(memories)})
     return {'intent': intent, 'order_id': oid, 'known_facts': known, 'memories': memories,
             'order': None, 'policy': '', 'decision': '', 'answer': ''}
