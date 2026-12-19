@@ -221,3 +221,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Deploy secrets file (real values; never commit)
+deploy-secrets.env
